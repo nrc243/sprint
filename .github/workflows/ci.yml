@@ -63,7 +63,6 @@ jobs:
 
   tests:
     needs: static-and-lint
-    if: hashFiles('composer.json') != ''
     runs-on: ubuntu-latest
     services:
       mysql:
@@ -93,7 +92,18 @@ jobs:
           extensions: mbstring, intl, pdo_mysql, redis, zip
           coverage: none
 
+      - name: Check for composer.json
+        id: check
+        run: |
+          if [ -f composer.json ]; then
+            echo "has_composer=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "has_composer=false" >> "$GITHUB_OUTPUT"
+            echo "No composer.json yet; skipping DB & Pest tests."
+          fi
+
       - name: Restore vendor cache
+        if: steps.check.outputs.has_composer == 'true'
         id: cache-vendor
         uses: actions/cache@v4
         with:
@@ -103,15 +113,17 @@ jobs:
             vendor-${{ runner.os }}-php83-
 
       - name: Install dependencies if cache missed
-        if: ${{ !steps.cache-vendor.outputs.cache-hit }}
+        if: steps.check.outputs.has_composer == 'true' && steps.cache-vendor.outputs.cache-hit != 'true'
         run: composer install --no-interaction --prefer-dist --no-progress
 
       - name: Prepare environment
+        if: steps.check.outputs.has_composer == 'true'
         run: |
           if [ ! -f .env ] && [ -f .env.example ]; then cp .env.example .env; fi
           php artisan key:generate --force --no-interaction || true
 
       - name: Run migrations and Pest suite
+        if: steps.check.outputs.has_composer == 'true'
         env:
           DB_CONNECTION: mysql
           DB_HOST: 127.0.0.1
